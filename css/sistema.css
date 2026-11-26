@@ -173,6 +173,10 @@ body.puerta-abierta .top{display:none}
   box-shadow:0 0 14px color-mix(in srgb, var(--rango) 35%, transparent);
 }
 .resultado__lema{font-style:italic;color:var(--apagado);font-size:13px;margin-top:8px}
+.resultado__rangoInfo{
+  margin-top:8px;font-size:12px;color:var(--apagado);line-height:1.5;text-align:center;
+}
+.resultado__rangoInfo b{color:var(--tinta);font-weight:600}
 .resultado .atributos{width:100%;padding-top:20px}
 .resultado__hito{
   margin-top:16px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;
@@ -461,6 +465,13 @@ body.puerta-abierta .top{display:none}
 .mision__meta{font-family:var(--mono);font-size:11px;color:var(--apagado);letter-spacing:.09em;
               text-transform:uppercase;margin-top:9px}
 .mision__reloj{color:var(--sis);font-variant-numeric:tabular-nums}
+.pausa-toggle{
+  display:inline-block;margin-left:8px;padding:3px 9px;border-radius:10px;
+  border:1px solid var(--linea);background:var(--panel2);color:var(--apagado);
+  font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:none;
+  cursor:pointer;vertical-align:middle;
+}
+.pausa-toggle--on{color:var(--sis2);border-color:var(--sis2)}
 .medidor{display:flex;gap:3px;margin-top:11px}
 .medidor i{flex:1;height:3px;background:var(--linea);border-radius:2px;transition:background .2s,box-shadow .2s}
 .medidor i.on{background:var(--exito);box-shadow:0 0 8px rgba(52,211,153,.6)}
@@ -667,7 +678,13 @@ body.puerta-abierta .top{display:none}
           box-shadow:0 0 14px rgba(52,211,153,.35)}
 .serie.serie--fallida{background:var(--peligro);border-color:var(--peligro);color:#fff;
           box-shadow:0 0 14px rgba(248,113,113,.35)}
+.serie.serie--curso{background:var(--sis);border-color:var(--sis);color:var(--sobreSis);font-weight:600;
+          animation:pulsoSerie 1.3s ease-in-out infinite}
 .serie:active{transform:scale(.97)}
+@keyframes pulsoSerie{
+  0%,100%{box-shadow:0 0 10px rgba(56,189,248,.35)}
+  50%{box-shadow:0 0 20px rgba(56,189,248,.65)}
+}
 
 /* ---------- botones ---------- */
 .acciones{padding:18px 12px 8px;display:flex;flex-direction:column;gap:9px}
@@ -846,6 +863,7 @@ body.puerta-abierta .top{display:none}
 .sesion__fecha{font-family:var(--mono);font-size:11px;color:var(--tenue)}
 .sesion__meta{width:100%;font-family:var(--mono);font-size:10.5px;color:var(--tenue);letter-spacing:.03em}
 .sesion__detalle{padding:8px 2px 2px}
+.btn--mini{width:auto;display:inline-block;padding:8px 14px;font-size:11px;letter-spacing:.08em;margin-top:10px}
 
 /* ---------- historial · pestañas Entreno/Nutrición ---------- */
 .pestanas{display:flex;gap:8px;margin:16px 12px 0}

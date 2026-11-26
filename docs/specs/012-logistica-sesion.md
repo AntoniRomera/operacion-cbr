@@ -243,3 +243,69 @@ noche" desde aquí; esto se confirma solo dejando la app abierta y
 comprobando mañana, o con Toni probándolo él mismo.
 
 `sw.js` subido a `sistema-v56`.
+
+## Corrección — tiempos efectivos mal calculados: rediseño de marcar serie (2026-11-26)
+
+Toni: "los tiempos efectivos están mal calculados, primer click en serie
+empezar, siguiente finalizar, si se mantiene se pone como done a tiempo
+0". Causa real (bloque 1.2 de [[014-plan-mejoras-nov2026]]): cada serie
+marcada dejaba **un solo instante** (`{ts, descansoSeg}`) — no había
+ningún tramo que se pudiera contar como "trabajando la serie", así que
+`desgloseTiempo()` repartía el hueco entero entre descanso y extra y
+`efectivoSeg` salía casi siempre ~0.
+
+**Decisiones:**
+- Cada serie marcada deja ahora `{inicio, fin, descansoSeg}` — el
+  instante de "empezar" y el de "terminar". `fin - inicio` es tiempo
+  efectivo real de esa serie, siempre; el hueco entre el `fin` de una
+  marca y el `inicio` de la siguiente se sigue repartiendo entre
+  descanso/extra exactamente como antes.
+- Primer toque en una serie sin empezar: la arranca (`st.serieEnCurso`,
+  `st.inicioSerieTs`) — y si es la primera serie del día, arranca también
+  la sesión (`E.iniciada`), igual que antes pero ahora en el toque de
+  *empezar*, no en el de *terminar*.
+- Segundo toque sobre la misma serie (ya en curso): la termina de
+  verdad, calcula el tramo real y dispara el descanso.
+- Toque sobre una serie ya hecha: la deshace (vuelve a "sin empezar"),
+  igual que el comportamiento de un solo tap de antes.
+- **Toque largo** (550 ms) sobre una serie sin empezar: la marca hecha al
+  instante, con tiempo efectivo 0 para esa serie — para calentamientos o
+  series que no se quieren cronometrar. Implementado con
+  `pointerdown`/`pointerup`/`pointercancel` aparte del `click` delegado,
+  con una bandera (`toqueLargoDisparado`) para que el `click` que sigue
+  al soltar no haga nada más.
+- `desgloseTiempo()` (`js/progreso.js`) rediseñado para el nuevo formato
+  de marca, con compatibilidad hacia atrás: una marca vieja que solo
+  traiga `ts` se trata como si `inicio` y `fin` fueran ese mismo
+  instante (mismo criterio que el toque largo — efectivo 0 para esa
+  marca, en vez de inventar una duración que nunca se guardó). Compone
+  bien con las pausas de la spec 017: si una pausa cae *dentro* del
+  tramo de una serie en curso, ese rato tampoco cuenta como efectivo de
+  esa serie.
+
+## Fuera de alcance
+
+- Las series de aproximación (calentamiento con barra, spec 003) no
+  llevan este cambio — no cuentan como trabajo ni se cronometran, se
+  quedan con su toggle simple de siempre.
+
+## Verificación
+
+Sintaxis completa de `js/app.js` y `js/progreso.js` validada (`osascript`
++ `new Function`), CSS balanceado (508/508 llaves) — nuevo estado visual
+`.serie--curso` (pulso) reusando `--sis`/`--sobreSis`, sin más CSS nuevo.
+
+`desgloseTiempo()` verificado con `osascript` en cuatro casos: (1) sesión
+realista de dos series con descanso respetado exacto (85 s efectivo, 180 s
+descanso, 0 extra, suma = total); (2) una serie normal + una marcada con
+toque largo, con descanso extra de verdad entre medias (30 s efectivo, 60
+descanso, 60 extra); (3) una marca del formato viejo (solo `ts`) se
+comporta igual que antes del cambio (90/90/20), confirmando la
+compatibilidad hacia atrás; (4) una pausa que cae a media serie en curso
+resta exactamente ese tiempo del efectivo de esa serie, no solo del hueco
+exterior.
+
+**Sin probar en el navegador ni en el móvil real** — falta tocar de
+verdad "empezar"/"terminar" en una serie, probar el toque largo en un
+móvil (no se puede simular un `pointerdown` sostenido desde aquí) y ver
+el desglose final de una sesión real. `sw.js` subido a `sistema-v66`.

@@ -79,11 +79,12 @@ const PATRON_PIERNAS = {
     { ej: "senta",    series: 4, min: 8,  max: 12, descanso: 150, nota: "Tempo 3-1-1." },
     { ej: "rdl",      series: 3, min: 12, max: 15, descanso: 105, nota: "Submáximo: el peso muerto pesado fue el día de tirón." },
     { ej: "bulgara",  series: 3, min: 12, max: 15, descanso: 75 },
+    { ej: "hip",      series: 3, min: 15, max: 20, descanso: 90 },
     { ej: "gemelo",   series: 4, min: 20, max: 25, descanso: 60 },
     { ej: "rodillas", series: 3, min: 8,  max: 15, descanso: 60 },
-    { ej: "plancha",  series: 3, min: 30, max: 60, descanso: 60, nota: "Las reps son segundos." },
-    { ej: "hip",      series: 3, min: 15, max: 20, descanso: 90 },
-    { ej: "puente1",  series: 3, min: 12, max: 15, descanso: 60 }
+    { ej: "aduccion", series: 3, min: 15, max: 20, descanso: 45 },
+    { ej: "puente1",  series: 3, min: 12, max: 15, descanso: 60 },
+    { ej: "plancha",  series: 3, min: 30, max: 60, descanso: 60, nota: "Las reps son segundos." }
   ]
 };
 
@@ -110,6 +111,14 @@ function repesca(n) {
     ],
     ejercicios: []
   };
+}
+
+/** Empuje otra vez, como complementario: no sustituye el de martes, es
+    volumen extra de la semana que juegas básquet. No usa `suelto` (esa
+    es la marca de la repesca, que oculta lo ya hecho en otro día — este
+    tiene que salir con la lista de ejercicios completa cada vez). */
+function empujeComplementario(n, cuando) {
+  return { n, cuando, ...PATRON_EMPUJE, complementario: true };
 }
 
 export const PROGRAMAS = {
@@ -139,6 +148,20 @@ export const PROGRAMAS = {
       { n: 5, cuando: "Viernes",   patron: PATRON_TIRON },
       { n: 6, cuando: "Sábado",    patron: PATRON_PIERNAS }
     ]), repesca(7)]
+  },
+  ppl_basquet: {
+    id: "ppl_basquet", nombre: "PPL + Básquet", frecuencia: 1,
+    resumen: "Básquet lunes y miércoles (tarjeta aparte, no ocupa día de programa). " +
+             "Empuje el martes, piernas el jueves, tirón entre viernes y domingo — y un " +
+             "segundo empuje ese mismo tramo, complementario: no hace falta para cerrar " +
+             "la semana, pero cuenta igual que cualquier otro día. Sin repesca: la " +
+             "repetición de empuje la sustituye.",
+    descansos: "Según el día que toque jugar entre viernes y domingo",
+    dias: [...semana([
+      { n: 1, cuando: "Martes", patron: PATRON_EMPUJE },
+      { n: 2, cuando: "Jueves", patron: PATRON_PIERNAS },
+      { n: 3, cuando: "Viernes-domingo · 1º día libre", patron: PATRON_TIRON }
+    ]), empujeComplementario(4, "Viernes-domingo · 2º día libre")]
   }
 };
 
@@ -182,7 +205,7 @@ export function bloques(d) {
 
 /* Los días que sostienen la semana. El resto suma, pero no se echa
    de menos: sin ellos el cuerpo entero sigue entrenado. */
-export const nucleo = prog => prog.dias.filter(d => !d.suelto).map(d => d.n);
+export const nucleo = prog => prog.dias.filter(d => !d.suelto && !d.complementario).map(d => d.n);
 
 export const totalSeries = prog => prog.dias.reduce(
   (a, d) => a + d.ejercicios.reduce((b, e) => b + e.series, 0), 0);

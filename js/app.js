@@ -9,6 +9,7 @@ import { PROGRAMAS, PROGRAMA_DEFECTO, nucleo, bloques, dia as diaRutina, totalSe
 import { EJERCICIOS, ejercicio } from "../datos/ejercicios.js";
 import { MOVILIDAD, XP_MOVILIDAD, esSemanaMovilidad } from "../datos/movilidad.js";
 import { CARDIO, XP_CARDIO } from "../datos/cardio.js";
+import { BASQUET, XP_BASQUET } from "../datos/basquet.js";
 import * as N from "../datos/nutricion.js";
 import { LOGO, INSIGNIAS, bloqueDe, rutasSVG } from "../datos/insignias.js";
 import { LOGROS, ORDEN_RANGO, COLOR_RANGO } from "../datos/logros.js";
@@ -31,6 +32,7 @@ let vista = "puerta";        // puerta · misiones · dia · cardio · nutricion
 let fechaPintada = null;     // qué día era hoy() la última vez que se pintó — detecta el cambio de día con la PWA en segundo plano
 let diaActivo = 1;
 let resultadoSesion = null;  // tarjeta de la última sesión cerrada
+let resultadoVolverA = "misiones";   // a qué vista vuelve "Continuar" — "historial" si se generó desde ahí
 let tecnicaAbierta = null;
 let cambioAbierto = null;        // ejercicio con el panel de cambio abierto
 let menuCeldaAbierta = null;     // "dia|comida" con el selector de plato abierto en Menús
@@ -470,15 +472,27 @@ function ausenciaLarga(clave) {
 /**
  * Peso de hoy para un ejercicio. Tras una ausencia larga, se vuelve al
  * último peso completado de verdad (no al que proponía subir antes de
- * desaparecer) y se corrige el guardado, para no repetir el aviso.
+ * desaparecer).
+ *
+ * `pesoDe` se llama en cada repintado (es la función que pinta la
+ * tarjeta), así que la corrección solo puede aplicarse una vez por
+ * ausencia: si se repitiera cada vez que `E.pesos[ej.clave]` difiere del
+ * último completado, un +/- manual del usuario quedaría deshecho en el
+ * siguiente repintado (justo lo que reportó Toni en búlgara — "le doy al
+ * + y no sube"). `ausenciaCorregida` recuerda, por la marca de la última
+ * fila de historial, que ya se corrigió esa ausencia concreta.
  */
 const pesoDe = ej => {
   if (ausenciaLarga(ej.clave)) {
     const u = ultimaCompletadaDe(ej.clave);
-    if (u && E.pesos[ej.clave] !== u.kg) {
-      E.pesos[ej.clave] = u.kg;
-      E.listos[ej.clave] = false;
-      guardar();
+    const marcaAusencia = ultimaDe(ej.clave)?.ts || ultimaDe(ej.clave)?.f;
+    if (u && E.ausenciaCorregida?.[ej.clave] !== marcaAusencia) {
+      (E.ausenciaCorregida || (E.ausenciaCorregida = {}))[ej.clave] = marcaAusencia;
+      if (E.pesos[ej.clave] !== u.kg) {
+        E.pesos[ej.clave] = u.kg;
+        E.listos[ej.clave] = false;
+        guardar();
+      }
     }
   }
   const kg = E.pesos[ej.clave] ?? ej.kgInicial ?? 0;
@@ -785,6 +799,10 @@ const movilidadHecha = () => filas.some(f => f.dia === 0 && f.semana === E.seman
  * al día siguiente vuelve a estar disponible. */
 const cardioHechaHoy = () => filas.some(f => f.dia === -1 && f.f === hoy());
 
+/** Tarjeta de Cardio, opcional: Toni la quitó al pasarse a Básquet, pero
+    es un check, no un borrado — se puede volver a activar. */
+const mostrarCardio = () => E.mostrarCardio ?? true;
+
 function tarjetaCardio() {
   const hecha = cardioHechaHoy();
   return `<button class="tarjeta ${hecha ? "tarjeta--hecha" : ""}" data-vista="cardio">
@@ -793,6 +811,22 @@ function tarjetaCardio() {
       <h3 class="tarjeta__nom">Cardio</h3>
       <span class="tarjeta__lema">Pies rápidos, manos arriba</span>
       <span class="tarjeta__pie">${hecha ? "Hecho hoy" : `${CARDIO.length} bloques · sombra, pies, comba`}</span>
+    </button>`;
+}
+
+/** Básquet es suelto como el cardio de boxeo, pero aparte: no cuenta
+    como el mismo bloque, ni exige jugar Y hacer sombra/pies/comba el
+    mismo día para puntuar (spec 018). */
+const basquetHechoHoy = () => filas.some(f => f.dia === -2 && f.f === hoy());
+
+function tarjetaBasquet() {
+  const hecho = basquetHechoHoy();
+  return `<button class="tarjeta ${hecho ? "tarjeta--hecha" : ""}" data-vista="basquet">
+      <span class="tarjeta__n">🏀</span>
+      <span class="tarjeta__cuando">Cuando juegues</span>
+      <h3 class="tarjeta__nom">Básquet</h3>
+      <span class="tarjeta__lema">Pies rápidos, otra pista</span>
+      <span class="tarjeta__pie">${hecho ? "Hecho hoy" : `${BASQUET.length === 1 ? "Partido / pachanga" : `${BASQUET.length} actividades`}`}</span>
     </button>`;
 }
 
@@ -869,6 +903,10 @@ function pintarResultado() {
         ${r.rango ? `<span class="resultado__rango" style="--rango:${colorRango}">${r.rango}</span>` : ""}
       </div>
       ${r.lema ? `<div class="resultado__lema">${esc(r.lema)}</div>` : ""}
+      ${r.rangoInfo ? `<div class="resultado__rangoInfo">
+        ${r.rangoInfo.subir ? `<div><b>Para subir:</b> ${esc(r.rangoInfo.subir)}</div>` : ""}
+        ${r.rangoInfo.margen ? `<div><b>Margen:</b> ${esc(r.rangoInfo.margen)}</div>` : ""}
+      </div>` : ""}
       <div class="atributos">
         <div class="atr"><span class="atr__cl">VOL</span><span class="atr__val">${(r.volumen / 1000).toFixed(1)} t</span><span class="atr__nom">Trabajo</span></div>
         <div class="atr"><span class="atr__cl">MIN</span><span class="atr__val">${r.minutos ?? "—"}</span><span class="atr__nom">Duración</span></div>
@@ -885,7 +923,7 @@ function pintarResultado() {
       <ul class="resultado__lista">
         ${r.ejercicios.map(e => `<li class="${e.fallado ? "resultado__fallo" : ""}">
             <span>${esc(e.nombre)}${e.unilateral ? " (los dos lados)" : ""}</span>
-            <span>${e.fallado ? "Fallado" : e.segundos ? `${e.series} × ${e.reps} s` : `${e.kg} kg × ${e.series} × ${e.reps}`}</span>
+            <span>${e.fallado ? "Fallado" : e.segundos ? `${e.series} × ${e.reps}${e.unidadSeg || " s"}` : `${e.kg} kg × ${e.series} × ${e.reps}`}</span>
           </li>`).join("")}
       </ul>
       <div class="acciones">
@@ -971,6 +1009,43 @@ function pintarCardio() {
       </section>`).join("")}
     <div class="acciones">
       <button class="btn btn--arise" id="terminarCardio">Arise · cerrar cardio</button>
+    </div>`;
+}
+
+function pintarBasquet() {
+  stopAnim();
+  const sesion = E.sesion.basquet || (E.sesion.basquet = {});
+  const actividades = BASQUET.map(b => ({ ...b, hecho: !!sesion[b.clave] }));
+  const hechas = actividades.filter(b => b.hecho).length;
+
+  $("app").innerHTML = `
+    <div class="mision">
+      <div class="mision__cab">Cuando juegues</div>
+      <h2 class="mision__tit">Básquet</h2>
+      <div class="mision__lema">${hechas} de ${actividades.length} · sin cargas</div>
+    </div>
+    <div class="suelta">No cuenta como misión de fuerza ni hace falta para pasar de semana —
+      márcalo el día que juegues.</div>
+    ${actividades.map(b => `
+      <section class="ej">
+        <div class="ej__cab">
+          <div class="ej__txt">
+            <h3 class="ej__nom">${esc(b.nombre)}</h3>
+            <div class="ej__meta">${b.minutos} min</div>
+            <div class="ej__musc">${b.musculos.map(m => `<span>${esc(m)}</span>`).join("")}</div>
+          </div>
+        </div>
+        <div class="tecnica"><div></div>
+          <ul class="claves">${b.claves.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+        </div>
+        <div class="series">
+          <button class="serie ${b.hecho ? "ok" : ""}" style="flex:1" data-basquetbloque="${b.clave}">
+            ${b.hecho ? "✓ Hecho" : `Marcar · ${b.minutos} min`}
+          </button>
+        </div>
+      </section>`).join("")}
+    <div class="acciones">
+      <button class="btn btn--arise" id="terminarBasquet">Arise · cerrar básquet</button>
     </div>`;
 }
 
@@ -1396,7 +1471,7 @@ function pintarMisiones() {
   if (esSemanaMovilidad(E.semana)) { pintarMovilidadPortada(); return; }
   const prog = programaActivo();
   const estados = prog.dias.map(d => estadoDia(d.n));
-  const nucleoDias = estados.filter(e => !e.dia.suelto);
+  const nucleoDias = estados.filter(e => !e.dia.suelto && !e.dia.complementario);
   const diaInicio = E.diaInicio || 1;
   const nNucleo = nucleo(prog).length;
   const nucleoOrdenado = [...nucleoDias].sort((a, b) =>
@@ -1462,7 +1537,8 @@ function pintarMisiones() {
     <div class="tablero">
       ${tarjeta(pendiente, true)}
       ${restantes.map(e => tarjeta(e, false)).join("")}
-      ${tarjetaCardio()}
+      ${mostrarCardio() ? tarjetaCardio() : ""}
+      ${tarjetaBasquet()}
       ${tarjetaNutricion()}
     </div>
     ${semanaHecha ? `<div class="acciones">
@@ -1625,12 +1701,13 @@ function pintarDia() {
       <span class="saltos__hoy">${esc(d.cuando)}</span>
     </div>
     <div class="mision">
-      <div class="mision__cab">${d.suelto ? "Misión suelta" : "Misión diaria"}</div>
+      <div class="mision__cab">${d.suelto ? "Misión suelta" : d.complementario ? "Complementario" : "Misión diaria"}</div>
       <h2 class="mision__tit">${esc(d.nombre)}</h2>
       <div class="mision__lema">${esc(d.lema)}</div>
       <div class="mision__meta">${vivos.length} ejercicio${vivos.length === 1 ? "" : "s"} ${
         d.suelto && vivos.length < d.ejercicios.length ? "por hacer" : ""} · ${hechas}/${total} series
-        ${E.iniciada ? ` · <span id="relojSesion" class="mision__reloj">0:00</span>` : ""}</div>
+        ${E.iniciada ? ` · <span id="relojSesion" class="mision__reloj">0:00</span>
+          <button class="pausa-toggle ${E.pausaDesde ? "pausa-toggle--on" : ""}" id="pausaSesion">${E.pausaDesde ? "▶ Reanudar" : "⏸ Pausar"}</button>` : ""}</div>
       <div class="medidor">${vivos.map(e => `<i class="${serie(e).hechas.filter(Boolean).length === e.series ? "on" : ""}"></i>`).join("")}</div>
     </div>`;
 
@@ -1738,10 +1815,11 @@ function pintarDia() {
         const pesoMarca = st.pesoSerie[k] ?? kg;
         const texto = corporal ? `${repsMarca}` : `${pesoMarca}×${repsMarca}`;
         const etiqueta = corporal ? `${repsMarca} reps` : `${pesoMarca} kg × ${repsMarca} reps`;
-        return `<button class="serie ${v ? "ok" : ""} ${v && !repsMarca ? "serie--fallida" : ""}"
+        const enCurso = st.serieEnCurso === k;
+        return `<button class="serie ${v ? "ok" : ""} ${enCurso ? "serie--curso" : ""} ${v && !repsMarca ? "serie--fallida" : ""}"
           data-serie="${ej.sesionId}" data-k="${k}" data-descanso="${ej.descanso}"
-          aria-label="${v ? `Serie ${k + 1}, ${etiqueta}` : `Marcar serie ${k + 1}`}"
-          >${v ? texto : k + 1}</button>`;
+          aria-label="${v ? `Serie ${k + 1}, ${etiqueta}` : enCurso ? `Terminar serie ${k + 1}` : `Empezar serie ${k + 1}, mantener pulsado para marcarla hecha al instante`}"
+          >${v ? texto : enCurso ? "⏱" : k + 1}</button>`;
       }).join("")}</div>
     </section>`;
   };
@@ -2131,6 +2209,29 @@ function pintarLogros() {
    puede salir con el nombre de día de hoy. Es la misma asunción que ya
    hace volumenesDeBloque, no algo nuevo de esta vista.
    ============================================================ */
+/**
+ * Reconstruye la tarjeta de una sesión ya cerrada, con los mismos campos
+ * que `resultadoSesion` al cerrar en caliente — así `pintarResultado()` y
+ * `dibujarTarjeta()` la pintan sin saber que viene del Historial. Usa el
+ * rango que se guardó en su momento (fijado al cerrar, spec 002), no uno
+ * recalculado con el estado de hoy.
+ */
+function tarjetaDeSesion(s) {
+  const d = (() => { try { return dia(s.dia); } catch { return null; } })();
+  const rango = s.filas[0].rango;
+  const xp = s.filas.reduce((a, f) => a + (f.xp || 0), 0) + P.XP_MISION;
+  return {
+    bloque: bloqueDe(d?.nombre), nombreDia: d ? d.nombre : (s.filas[0].nombre || "Entreno"),
+    lema: d?.lema, rango, rangoInfo: null, fecha: s.f,
+    volumen: s.volumen, minutos: s.minutos, series: s.series, xp, hito: null,
+    ejercicios: s.filas.filter(f => f.series > 0).map(f => ({
+      nombre: f.nombre, kg: f.kg, series: f.series, reps: f.reps,
+      fallado: !!f.fallado, unilateral: EJERCICIOS[f.ej]?.unilateral,
+      segundos: EJERCICIOS[f.ej]?.unidad === "segundos"
+    }))
+  };
+}
+
 function pintarHistorial() {
   stopAnim();
   const sesiones = P.sesiones(filas);
@@ -2166,8 +2267,8 @@ function pintarHistorial() {
   const filaSesion = s => {
     const clave = `${s.f}|${s.dia}`;
     const d = nombreDia(s.dia);
-    const suelta = s.dia === -1 || s.dia === 0;
-    const unidad = s.dia === -1 ? "bloque" : "postura";
+    const suelta = s.dia === -1 || s.dia === -2 || s.dia === 0;
+    const unidad = s.dia === -1 ? "bloque" : s.dia === -2 ? "actividad" : "postura";
     const rango = s.filas[0].rango;
     const huboFallo = s.filas.some(f => f.fallado);
     const xp = s.filas.reduce((a, f) => a + (f.xp || 0), 0);
@@ -2194,6 +2295,7 @@ function pintarHistorial() {
               </tr>`).join("")}
           </table>
           <p class="vt__pie">${miles(xp)} XP aprox.${suelta ? "" : ` · ${s.series} series`}</p>
+          ${suelta ? "" : `<button class="btn btn--fantasma btn--mini" data-tarjetahist="${esc(clave)}">Generar tarjeta</button>`}
         </div>` : ""}`;
   };
 
@@ -2663,6 +2765,10 @@ function pintarPerfil() {
               <span class="arma__nom">${esc(p.nombre)}</span>
               <span class="arma__meta">${nucleo(p).length} días · ${totalSeries(p)} series/semana</span>
             </button>`).join("")}</div>
+          <button class="arma ${mostrarCardio() ? "" : "arma--nueva"}" data-togglecardio="1">
+            <span class="arma__nom">Tarjeta de Cardio</span>
+            <span class="arma__meta">${mostrarCardio() ? "Visible en Misiones · tócala para ocultarla" : "Oculta · tócala para mostrarla"}</span>
+          </button>
           <p class="vt__pie">${esc(programaActivo().resumen)}</p>
         </div>` },
 
@@ -2883,6 +2989,7 @@ function pintar() {
   else if (vista === "ejercicio") pintarEjercicio();
   else if (vista === "movilidad") pintarMovilidad();
   else if (vista === "cardio") pintarCardio();
+  else if (vista === "basquet") pintarBasquet();
   else if (vista === "nutricion") pintarNutricion();
   else if (vista === "resultado") pintarResultado();
   else if (vista === "dia") pintarDia();
@@ -2904,10 +3011,16 @@ let idRelojSesion = null;
 function pararRelojSesion() {
   if (idRelojSesion) { clearInterval(idRelojSesion); idRelojSesion = null; }
 }
+/** Pausas ya cerradas más la abierta (si la hay), extendida hasta ahora
+    — así cada tic resta exactamente lo mismo que lleva pasando desde que
+    se pausó, y el reloj se queda clavado en vez de seguir subiendo. */
+function pausasEfectivas() {
+  return [...(E.pausas || []), ...(E.pausaDesde ? [{ inicio: E.pausaDesde, fin: Date.now() }] : [])];
+}
 function ticRelojSesion() {
   const el = $("relojSesion");
   if (!el || !E?.iniciada) { pararRelojSesion(); return; }
-  const seg = Math.max(0, Math.round((Date.now() - new Date(E.iniciada)) / 1000));
+  const seg = Math.round(P.sinPausas(new Date(E.iniciada).getTime(), Date.now(), pausasEfectivas()));
   const h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60), s = seg % 60;
   el.textContent = h
     ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
@@ -3008,7 +3121,9 @@ function repintarQuieto() {
 
 /* ---------- logros ---------- */
 async function revisarLogros(ultima = null, diasNucleo = nucleo(programaActivo()).length) {
-  const ctx = P.contexto({ estado: E, filas, ultima, diasNucleo });
+  const prog = programaActivo();
+  const complementarios = prog.dias.filter(d => d.complementario).map(d => d.n);
+  const ctx = P.contexto({ estado: E, filas, ultima, diasNucleo, diasTransversales: [-1, -2, ...complementarios] });
   const nuevos = P.evaluar(ctx, desbloqueados);
   for (const l of nuevos) {
     desbloqueados.push(l.id);
@@ -3060,7 +3175,7 @@ async function cerrarMovilidad() {
     await DB.historial.anadir([fila]);
     filas.push(fila);
     delete E.sesion.movilidad;
-    E.iniciada = null; E.nota = "";
+    E.iniciada = null; E.nota = ""; E.pausas = []; E.pausaDesde = null;
     mantenerPantalla(false);
     await guardar();
 
@@ -3122,7 +3237,7 @@ async function cerrarCardio() {
     await DB.historial.anadir([fila]);
     filas.push(fila);
     delete E.sesion.cardio;
-    E.iniciada = null; E.nota = "";
+    E.iniciada = null; E.nota = ""; E.pausas = []; E.pausaDesde = null;
     mantenerPantalla(false);
     await guardar();
 
@@ -3146,6 +3261,66 @@ async function cerrarCardio() {
       hito: null,
       ejercicios: CARDIO.filter(b => sesion[b.clave]).map(b => ({
         nombre: b.nombre, kg: 0, series: b.rondas, reps: b.segundosRonda, fallado: false, unilateral: false, segundos: true
+      }))
+    };
+    vista = "resultado";
+    pintar(); arriba();
+  } finally { cerrando = false; }
+}
+
+/**
+ * Cierra el básquet. Igual que `cerrarCardio()` pero aparte: su propio
+ * XP y su propio sentinela (`dia: -2`) para que jugar no exija también
+ * hacer sombra/pies/comba el mismo día, ni al revés (spec 018).
+ */
+async function cerrarBasquet() {
+  if (cerrando) return;
+  cerrando = true;
+  try {
+    const sesion = E.sesion.basquet || {};
+    const hechas = BASQUET.filter(b => sesion[b.clave]).length;
+    if (!hechas) { aviso("No has marcado ninguna actividad"); return; }
+
+    const completa = hechas === BASQUET.length;
+    const fecha = hoy(), ahora = new Date();
+    const nota = ($("notaSesion")?.value ?? E.nota ?? "").trim().slice(0, 280);
+    const brutos = E.iniciada ? Math.round((ahora - new Date(E.iniciada)) / 60000) : null;
+    const minutos = brutos != null && brutos > 0 && brutos <= 300 ? brutos : null;
+    const antes = P.estadisticas(filas);
+
+    const rango = P.rangoSesion({ pct: hechas / BASQUET.length, volumen: 0, volMedio3: null, volRecordBloque: false, huboFallo: false });
+    const fila = {
+      cazador: cazador.id, f: fecha, ts: ahora.toISOString(),
+      semana: E.semana, dia: -2, ej: "basquet", nombre: "Básquet",
+      implemento: "corporal", kg: 0, carga: 0, minutos, nota, lados: 1,
+      series: hechas, reps: 0, volumen: 0, xp: completa ? XP_BASQUET : 0, rango
+    };
+    await DB.historial.anadir([fila]);
+    filas.push(fila);
+    delete E.sesion.basquet;
+    E.iniciada = null; E.nota = ""; E.pausas = []; E.pausaDesde = null;
+    mantenerPantalla(false);
+    await guardar();
+
+    const despues = P.estadisticas(filas);
+    if (despues.rango !== antes.rango) {
+      aviso(`<b>Ascenso de rango</b><span>Rango ${despues.rango}</span>`, "rango");
+    } else if (despues.nivel > antes.nivel) {
+      aviso(`<b>Subida de nivel</b><span>Nivel ${despues.nivel}</span>`, "nivel");
+    }
+
+    /* No cuenta como día núcleo — igual que cardio y la repesca. */
+    await revisarLogros({
+      dia: -2, volumen: 0, series: hechas, subidas: 0, completa,
+      hora: ahora.getHours(), diasParado: 0, minutos, records: 0
+    }, nucleo(programaActivo()).length);
+
+    resultadoSesion = {
+      bloque: null, nombreDia: "Básquet", lema: "Pies rápidos, otra pista",
+      rango, fecha, volumen: 0, minutos, series: hechas, xp: completa ? XP_BASQUET : 0,
+      hito: null,
+      ejercicios: BASQUET.filter(b => sesion[b.clave]).map(b => ({
+        nombre: b.nombre, kg: 0, series: 1, reps: b.minutos, fallado: false, unilateral: false, segundos: true, unidadSeg: " min"
       }))
     };
     vista = "resultado";
@@ -3282,14 +3457,26 @@ async function cerrarSesion() {
   const volRecordBloque = historicos.length > 0 && volumen > Math.max(...historicos);
   const rango = bloque ? P.rangoSesion({ pct, volumen, volMedio3, volRecordBloque, huboFallo }) : null;
   if (rango) for (const f of nuevas) f.rango = rango;
+  const rangoInfo = rango
+    ? P.explicaRango({ rango, completadas, totalPlaneado, volumen, volMedio3, volRecordBloque, huboFallo })
+    : null;
 
   await DB.historial.anadir(nuevas);
   filas.push(...nuevas);
   tecnicaAbierta = null;
   cambioAbierto = null;
-  const desglose = P.desgloseTiempo(E.iniciada, E.marcasTiempo || [], ahora.getTime());
+  /* Si se cierra la sesión sin reanudar antes (se te olvida tocar
+     "Reanudar" y pulsas Arise directamente), la pausa se da por acabada
+     aquí — si no, ese tiempo se contaría como descanso o extra en vez de
+     excluirse del todo. */
+  if (E.pausaDesde) {
+    (E.pausas || (E.pausas = [])).push({ inicio: E.pausaDesde, fin: ahora.getTime() });
+    E.pausaDesde = null;
+  }
+  const desglose = P.desgloseTiempo(E.iniciada, E.marcasTiempo || [], ahora.getTime(), E.pausas || []);
   E.iniciada = null;
   E.marcasTiempo = [];
+  E.pausas = [];
   E.nota = "";
   /* Los cambios de "solo hoy" mueren con la sesión. */
   for (const k of Object.keys(E.cambios || {})) if (E.cambios[k].temporal) delete E.cambios[k];
@@ -3322,7 +3509,7 @@ async function cerrarSesion() {
   else if (nucleo(prog).every(n => estadoDia(n).hecha)) hito = `Semana ${E.semana} cerrada`;
 
   resultadoSesion = {
-    bloque, nombreDia: d.nombre, lema: d.lema, rango, fecha,
+    bloque, nombreDia: d.nombre, lema: d.lema, rango, rangoInfo, fecha,
     volumen, minutos, series: completadas, xp: xp + P.XP_MISION, hito, desglose,
     ejercicios: nuevas.filter(f => f.series > 0).map(f => ({
       nombre: f.nombre, kg: f.kg, series: f.series, reps: f.reps,
@@ -3441,7 +3628,7 @@ async function dibujarTarjeta(r) {
     ctx.fillText(e.nombre + (e.unilateral ? " (los dos lados)" : ""), 70, y);
     ctx.textAlign = "right"; ctx.font = "500 24px 'IBM Plex Mono', monospace";
     ctx.fillStyle = e.fallado ? "#F87171" : "#8395AE";
-    ctx.fillText(e.fallado ? "FALLADO" : e.segundos ? `${e.series} × ${e.reps} s` : `${e.kg} kg × ${e.series} × ${e.reps}`, W - 70, y);
+    ctx.fillText(e.fallado ? "FALLADO" : e.segundos ? `${e.series} × ${e.reps}${e.unidadSeg || " s"}` : `${e.kg} kg × ${e.series} × ${e.reps}`, W - 70, y);
     y += 48;
   }
 
@@ -3500,6 +3687,77 @@ function repetido(b) {
   ultimoToque = { marca, t: ahora };
   return false;
 }
+
+/** Termina la serie que estaba en curso: el tramo entre el toque de
+    "empezar" y este es el tiempo efectivo real de la serie. */
+async function terminarSerieEnCurso(ej, st, k, descansoSeg) {
+  const inicio = st.inicioSerieTs || Date.now();
+  const fin = Date.now();
+  st.hechas[k] = true;
+  st.repsSerie[k] = st.reps;
+  st.pesoSerie[k] = pesoDe(ej);
+  st.serieEnCurso = null;
+  st.inicioSerieTs = null;
+  (E.marcasTiempo || (E.marcasTiempo = [])).push({ inicio, fin, descansoSeg });
+  await guardar();
+  repintarQuieto();
+  empezarDescanso(descansoSeg);
+}
+
+/** Toque largo: la marca hecha sin cronometrar — tiempo efectivo 0, para
+    series que no hace falta medir (p. ej. calentamiento). */
+async function marcarSerieInstantanea(ej, st, k, descansoSeg) {
+  const ahora = Date.now();
+  if (!E.iniciada) {
+    E.iniciada = new Date(ahora).toISOString();
+    E.marcasTiempo = [];
+    mantenerPantalla(true);
+  }
+  st.hechas[k] = true;
+  st.repsSerie[k] = st.reps;
+  st.pesoSerie[k] = pesoDe(ej);
+  st.serieEnCurso = null;
+  st.inicioSerieTs = null;
+  (E.marcasTiempo || (E.marcasTiempo = [])).push({ inicio: ahora, fin: ahora, descansoSeg });
+  await guardar();
+  repintarQuieto();
+  empezarDescanso(descansoSeg);
+  try { navigator.vibrate?.(60); } catch (e) {}
+}
+
+/* ---------- toque largo sobre una serie sin empezar ----------
+   `pointerdown` arma un temporizador; si se suelta antes de que salte,
+   no pasa nada especial y el "click" normal hace su trabajo (empezar la
+   serie). Si salta con el dedo todavía encima, se marca hecha al
+   instante y se marca `toqueLargoDisparado` para que el "click" que
+   sigue al soltar no haga nada más. */
+const TOQUE_LARGO_MS = 550;
+let idToqueLargo = null;
+let toqueLargoDisparado = false;
+
+function cancelarToqueLargo() {
+  if (idToqueLargo) { clearTimeout(idToqueLargo); idToqueLargo = null; }
+}
+document.addEventListener("pointerdown", e => {
+  const b = e.target.closest(".serie[data-serie]");
+  if (!b) return;
+  const ej = dia(diaActivo).ejercicios.find(x => x.sesionId === b.dataset.serie);
+  if (!ej) return;
+  const st = serie(ej), k = +b.dataset.k;
+  if (st.hechas[k] || st.serieEnCurso === k) return;   // el toque largo solo aplica a "sin empezar"
+  cancelarToqueLargo();
+  idToqueLargo = setTimeout(() => {
+    idToqueLargo = null;
+    toqueLargoDisparado = true;
+    marcarSerieInstantanea(ej, st, k, +b.dataset.descanso || 0);
+  }, TOQUE_LARGO_MS);
+});
+/* pointerup/pointercancel bastan: para un toque táctil, el "pointer
+   capture" implícito hace que lleguen al mismo sitio donde empezó el
+   toque aunque el dedo se arrastre fuera del botón al soltar. */
+["pointerup", "pointercancel"].forEach(ev =>
+  document.addEventListener(ev, cancelarToqueLargo)
+);
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("button");
@@ -3575,6 +3833,15 @@ document.addEventListener("click", async e => {
   if (b.dataset.sesion) {
     sesionAbierta = sesionAbierta === b.dataset.sesion ? null : b.dataset.sesion;
     repintarQuieto();
+    return;
+  }
+  if (b.dataset.tarjetahist) {
+    const [f, diaStr] = b.dataset.tarjetahist.split("|");
+    const s = P.sesiones(filas).find(x => x.f === f && x.dia === +diaStr);
+    if (!s) return;
+    resultadoSesion = tarjetaDeSesion(s);
+    resultadoVolverA = "historial";
+    vista = "resultado"; pintar(); arriba();
     return;
   }
   if (b.dataset.ficha) {
@@ -4059,33 +4326,49 @@ document.addEventListener("click", async e => {
     return;
   }
 
-  /* --- marcar serie --- */
+  /* --- marcar serie: empezar / terminar, o deshacer una ya hecha ---
+     (spec 012, corrección 2026-11-26: antes un solo toque alternaba
+     hecha/no-hecha y solo se guardaba el instante de "hecha", así que
+     nunca había un tramo que contar como trabajo real — todo el hueco
+     hasta la siguiente marca se repartía entre descanso y extra. Ahora
+     el primer toque guarda cuándo empezó y el segundo cuándo terminó;
+     ese tramo es el tiempo efectivo real de la serie. El toque largo
+     (ver pointerdown/up más abajo) la marca hecha al instante, con
+     tiempo efectivo 0, para series sin cronometrar. */
   if (b.dataset.serie) {
+    if (toqueLargoDisparado) { toqueLargoDisparado = false; return; }
     const ej = dia(diaActivo).ejercicios.find(x => x.sesionId === b.dataset.serie);
     const st = serie(ej), k = +b.dataset.k;
-    st.hechas[k] = !st.hechas[k];
-    /* Se guarda lo que marcaba el contador en este instante; si luego
-       lo subes o lo bajas, las series ya marcadas no cambian. Marcar
-       con el contador a 0 es marcarla como fallada, a propósito. */
-    st.repsSerie[k] = st.hechas[k] ? st.reps : null;
-    st.pesoSerie[k] = st.hechas[k] ? pesoDe(ej) : null;
-    /* La primera serie marcada arranca la sesión: cronómetro y pantalla. */
-    if (st.hechas[k] && !E.iniciada) {
+
+    if (st.hechas[k]) {
+      /* Ya estaba hecha: un toque la deshace, vuelve a "sin empezar".
+         No borra la marca de tiempo ya guardada — corrección puntual,
+         no vale la pena perseguir cuál quitar. */
+      st.hechas[k] = false;
+      st.repsSerie[k] = null;
+      st.pesoSerie[k] = null;
+      await guardar();
+      repintarQuieto();
+      return;
+    }
+
+    if (st.serieEnCurso === k) {
+      await terminarSerieEnCurso(ej, st, k, +b.dataset.descanso || 0);
+      return;
+    }
+
+    /* Primer toque: empieza la serie. La sesión arranca aquí si es la
+       primera serie del día — es el momento real en que se pone a
+       currar, no cuando termine. */
+    if (!E.iniciada) {
       E.iniciada = new Date().toISOString();
       E.marcasTiempo = [];
       mantenerPantalla(true);
     }
-    /* Una marca por serie (instante + descanso programado justo
-       después) — es lo único que hace falta para reconstruir el
-       desglose de tiempo al cerrar (spec 012). Desmarcar no quita la
-       marca: es una corrección puntual, no vale la pena perseguir
-       cuál borrar. */
-    if (st.hechas[k]) {
-      (E.marcasTiempo || (E.marcasTiempo = [])).push({ ts: Date.now(), descansoSeg: +b.dataset.descanso || 0 });
-    }
+    st.serieEnCurso = k;
+    st.inicioSerieTs = Date.now();
     await guardar();
     repintarQuieto();
-    if (st.hechas[k]) empezarDescanso(+b.dataset.descanso);
     return;
   }
 
@@ -4093,7 +4376,13 @@ document.addEventListener("click", async e => {
   if (b.id === "terminar") { await terminarSesion(); return; }
   if (b.id === "terminarMovilidad") { await cerrarMovilidad(); return; }
   if (b.id === "terminarCardio") { await cerrarCardio(); return; }
-  if (b.id === "continuarResultado") { resultadoSesion = null; vista = "misiones"; pintar(); arriba(); return; }
+  if (b.id === "terminarBasquet") { await cerrarBasquet(); return; }
+  if (b.id === "continuarResultado") {
+    resultadoSesion = null;
+    vista = resultadoVolverA; resultadoVolverA = "misiones";
+    pintar(); arriba();
+    return;
+  }
   if (b.id === "descargarTarjeta") { await compartirTarjeta(resultadoSesion); return; }
 
   if (b.dataset.movbloque) {
@@ -4116,9 +4405,29 @@ document.addEventListener("click", async e => {
     repintarQuieto();
     return;
   }
+  if (b.dataset.basquetbloque) {
+    const sesion = E.sesion.basquet || (E.sesion.basquet = {});
+    const clave = b.dataset.basquetbloque;
+    sesion[clave] = !sesion[clave];
+    await guardar();
+    repintarQuieto();
+    return;
+  }
+  if (b.id === "pausaSesion") {
+    if (E.pausaDesde) {
+      (E.pausas || (E.pausas = [])).push({ inicio: E.pausaDesde, fin: Date.now() });
+      E.pausaDesde = null;
+    } else {
+      E.pausaDesde = Date.now();
+    }
+    await guardar();
+    repintarQuieto();
+    return;
+  }
   if (b.id === "vaciar") {
     dia(diaActivo).ejercicios.forEach(ej => delete E.sesion[ej.sesionId]);
     E.iniciada = null;
+    E.pausas = []; E.pausaDesde = null;
     mantenerPantalla(false);
     await guardar(); pintar(); aviso("Día vaciado");
     return;
@@ -4177,10 +4486,20 @@ document.addEventListener("click", async e => {
       E.programa = b.dataset.programa;
       diaActivo = 1;
       E.diaInicio = 1;
+      /* Con básquet activo, Toni no usa el cardio de boxeo — se oculta
+         solo la primera vez que se cambia a este programa; si luego lo
+         vuelve a activar a mano, no se le vuelve a tocar. */
+      if (E.programa === "ppl_basquet" && E.mostrarCardio === undefined) E.mostrarCardio = false;
       await guardar();
       aviso(`Programa: ${programaActivo().nombre}`);
     }
     pintar();
+    return;
+  }
+  if (b.dataset.togglecardio) {
+    E.mostrarCardio = !mostrarCardio();
+    await guardar();
+    repintarQuieto();
     return;
   }
 

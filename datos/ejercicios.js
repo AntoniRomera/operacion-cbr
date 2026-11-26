@@ -270,6 +270,17 @@ export const EJERCICIOS = {
       "Si notas la zona lumbar antes que el glúteo, baja el rango."
     ]
   },
+  aduccion: {
+    nombre: "Aducción de cadera tumbado", grupo: "Piernas", patron: "Aislamiento",
+    implemento: "corporal", factorPeso: 0.15,
+    musculos: ["Aductores"],
+    claves: [
+      "Tumbado de lado, pierna de arriba cruzada por delante con el pie apoyado en el suelo.",
+      "Sube la pierna de abajo hacia el techo, sin rotar la cadera.",
+      "Baja controlado, sin dejarla caer de golpe.",
+      "Si notas la zona lumbar antes que el interior del muslo, baja el rango."
+    ]
+  },
   beltsquat: {
     nombre: "Belt squat", grupo: "Piernas", patron: "Rodilla dominante",
     implemento: "beltsquat", kgInicial: 20, incremento: 4,

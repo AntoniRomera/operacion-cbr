@@ -142,3 +142,66 @@ sube a 42, luego a 46.
 
 **Sin probar en el navegador ni en el móvil real.** `sw.js` subido a
 `sistema-v59`.
+
+## Corrección — el arreglo de v59 no bastaba: búlgara seguía sin subir (2026-11-26)
+
+Toni, con v59 ya cargada: seguía sin poder subir peso en búlgara. El fix
+anterior (escalón no montable → `-1` en `indexOf`) era real pero no era la
+causa de **este** fallo — búlgara usa el mismo `implemento: "barra"` que
+sentadilla, con los mismos escalones, así que ese camino ya estaba cubierto.
+
+Causa real, distinta: `pesoDe(ej)` — la función que calcula qué peso
+mostrar, llamada en cada repintado de la tarjeta — tiene un efecto
+secundario para el caso de "ausencia larga" (3+ sesiones sin tocar el
+ejercicio): si el peso guardado no coincide con el último completado de
+verdad, lo sobreescribe. Ese efecto se repetía en **cada** repintado
+mientras la ausencia larga siguiera siendo cierta — y seguía siéndolo hasta
+que se registrara una sesión nueva. Resultado: el usuario pulsa "+", el
+peso sube en el estado, se repinta la tarjeta, `pesoDe()` se vuelve a
+ejecutar, ve que el peso ya no coincide con el último completado, y lo
+devuelve al valor de antes — en la misma vuelta de repintado, sin que se
+vea un estado intermedio. Como búlgara se entrena con menos frecuencia que
+sentadilla (día de pierna, no cada semana en todos los programas), es el
+ejercicio donde más fácilmente se cumplían las 3 sesiones de ausencia.
+
+Arreglado en `pesoDe()` (`js/app.js`): la corrección por ausencia larga
+ahora se aplica **una sola vez por ausencia concreta**, no en cada
+repintado — se recuerda en `E.ausenciaCorregida[clave]` qué fila de
+historial fue la que motivó la última corrección, y mientras esa fila no
+cambie no se vuelve a tocar el peso, así que un +/- manual posterior ya no
+se deshace solo. Verificado con `osascript`: reproducido el bug con la
+lógica vieja (tras pulsar "+" y repintar, el peso vuelve al anterior) y
+confirmado que con la lógica nueva el peso se mantiene, incluyendo dos
+pulsaciones seguidas.
+
+**Sin probar en el navegador ni en el móvil real.** `sw.js` subido a
+`sistema-v60`.
+
+## Ampliación — aductores en el catálogo y reorden del día de pierna (2026-11-26)
+
+Toni pidió, para el día de pierna: añadir un ejercicio de aductores
+(interior del muslo — el catálogo ya tenía abductores, no aductores como
+ejercicio propio, solo como músculo secundario de algún otro), subir el hip
+thrust en el orden, y mover la plancha (core) al final.
+
+Añadido `aduccion` al catálogo (`datos/ejercicios.js`), mismo patrón que
+`abduccion`: corporal, `factorPeso: 0.15`, músculo `Aductores` (ya existía
+en `datos/musculos.js`, solo le faltaba un ejercicio propio). Sin figura de
+movimiento, igual que su pareja de abducción.
+
+Orden nuevo de `PATRON_PIERNAS` (`datos/rutina.js`): compuestos primero
+(sentadilla, rumano, búlgara), hip thrust justo después — con los
+compuestos, no al final con los accesorios —, luego aislamiento (gemelo,
+rodillas, aducción nueva, puente de glúteo), y la plancha cierra el día.
+Criterio: lo pesado y compuesto va cuando hay más energía; lo isométrico de
+core no necesita ir fresco y antes quitaba sitio al hip thrust.
+
+**Decisión de trainer/dev sin repreguntar:** dónde exactamente entra
+`aduccion` en la lista (junto a `rodillas`, antes del puente de glúteo) y
+las series/reps/descanso que se le dieron (3×15-20, descanso 45 s, igual
+que el resto de aislamiento de esta rutina) — se valida enseñando la lista
+final a Toni, no con una prueba automática, mismo criterio que ya se usó
+para abducción en esta misma spec.
+
+**Sin probar en el navegador ni en el móvil real.** `sw.js` subido a
+`sistema-v60`.

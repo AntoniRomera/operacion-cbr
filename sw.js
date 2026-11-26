@@ -6,7 +6,7 @@
    Sube VERSION al tocar cualquier fichero de la lista y se limpia
    la caché vieja al activarse.
    ============================================================ */
-const VERSION = "sistema-v59";
+const VERSION = "sistema-v66";
 const SHELL = [
   "./",
   "index.html",
@@ -24,6 +24,7 @@ const SHELL = [
   "datos/logros.js",
   "datos/movilidad.js",
   "datos/cardio.js",
+  "datos/basquet.js",
   "datos/musculos.js",
   "datos/nutricion.js",
   "datos/avatares.js",

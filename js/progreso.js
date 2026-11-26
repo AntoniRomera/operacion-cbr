@@ -99,6 +99,48 @@ export function rangoSesion({ pct, volumen, volMedio3, volRecordBloque, huboFall
   return "B";
 }
 
+/**
+ * Qué cambiaría el rango de esta sesión, con los mismos umbrales que
+ * rangoSesion() en frase — para que la tarjeta diga algo más que la
+ * letra. "margen" es cuánto se puede fallar sin bajar al rango de
+ * abajo (lo que pidió Toni para D: "cuán cerca estoy de la E"),
+ * generalizado a cada rango que tiene uno debajo.
+ */
+export function explicaRango({ rango, completadas, totalPlaneado, volumen, volMedio3, volRecordBloque, huboFallo }) {
+  const umbralD = Math.ceil(totalPlaneado * 0.5);
+  const umbralC = Math.ceil(totalPlaneado * 0.75);
+  if (rango === "E") {
+    return { subir: `${Math.max(0, umbralD - completadas)} serie(s) más para llegar a D.` };
+  }
+  if (rango === "D") {
+    return {
+      subir: `${Math.max(0, umbralC - completadas)} serie(s) más para C.`,
+      margen: `Puedes fallar ${Math.max(0, completadas - umbralD)} serie(s) más sin bajar a E.`
+    };
+  }
+  if (rango === "C") {
+    return {
+      subir: `Completa las ${Math.max(0, totalPlaneado - completadas)} serie(s) que faltan para subir a B (o más, según el volumen).`,
+      margen: `Puedes fallar ${Math.max(0, completadas - umbralC)} serie(s) más sin bajar a D.`
+    };
+  }
+  if (rango === "B") {
+    return {
+      subir: volMedio3 != null
+        ? `Supera tu volumen medio de las últimas 3 sesiones de este bloque (${Math.round(volMedio3)} kg) para subir a A.`
+        : `Aún no hay suficiente historial de este bloque para calcular el salto a A.`
+    };
+  }
+  if (rango === "A") {
+    return {
+      subir: huboFallo
+        ? `Para S hace falta además no fallar ninguna serie — hoy hubo al menos una.`
+        : `Consigue el récord de volumen de este bloque para subir a S.`
+    };
+  }
+  return null;
+}
+
 /* ---------- estadísticas desde el historial ---------- */
 export function estadisticas(filas) {
   const sesiones = new Map(), ejercicios = new Set();
@@ -193,14 +235,17 @@ export function atributos(st, r = { actual: 0 }) {
  * Contexto que reciben las condiciones de los logros.
  * `ultima` solo llega justo después de terminar una sesión.
  */
-export function contexto({ estado, filas, ultima = null, diasNucleo = 3 }) {
+export function contexto({ estado, filas, ultima = null, diasNucleo = 3, diasTransversales = [-1] }) {
   const st = estadisticas(filas);
-  /* El cardio suelto (dia:-1) es transversal, no un día del programa:
-     no debe contar para logros que miran "días distintos" de la
-     semana, o "semana perfecta" se dispararía sin hacer el último
-     día real. Movilidad (dia:0) sí cuenta a propósito: su cierre ya
-     pasa diasNucleo=1 cuando está completa. */
-  const diasSemana = new Set(filas.filter(f => f.semana === estado.semana && f.dia !== -1).map(f => f.dia));
+  /* El cardio suelto (dia:-1), el básquet (dia:-2) y cualquier día
+     "complementario" del programa activo (spec 018: se repite un
+     patrón en la semana, cuenta XP/volumen pero no para cerrar
+     semana) son transversales, no días de programa que cuenten para
+     "días distintos" de la semana — si no, "semana perfecta" se
+     dispararía sin hacer el último día núcleo real. Movilidad (dia:0)
+     sí cuenta a propósito: su cierre ya pasa diasNucleo=1 cuando está
+     completa. */
+  const diasSemana = new Set(filas.filter(f => f.semana === estado.semana && !diasTransversales.includes(f.dia)).map(f => f.dia));
   return {
     ...st,
     semana: estado.semana,
@@ -213,37 +258,71 @@ export function contexto({ estado, filas, ultima = null, diasNucleo = 3 }) {
 }
 
 /**
- * Desglose del tiempo de una sesión: total = efectivo + descansos +
- * descanso extra (spec 012). Se reconstruye a partir de las marcas de
- * cada serie (`{ts, descansoSeg}`, instante en que se marcó + el
- * descanso programado justo después) — no hay más granularidad que
- * esa, así que el hueco entero hasta la siguiente marca se reparte
- * entre "descanso respetado" (hasta lo programado) y "extra" (lo que
- * pasa de ahí); un hueco sin descanso programado detrás cuenta entero
- * como efectivo. `marcas` tiene que venir en orden cronológico.
+ * Segundos reales entre dos instantes, sin contar lo que caiga dentro de
+ * una pausa (reunión, te llaman del trabajo...) — ni como descanso ni
+ * como efectivo: tiempo que no pasó para la sesión. `pausas` es
+ * `[{inicio, fin}]` en ms epoch; una pausa sin `fin` (todavía abierta) se
+ * trata como si llegara hasta `hastaTs`.
  */
-export function desgloseTiempo(iniciadaISO, marcas, finTs) {
+export function sinPausas(desdeTs, hastaTs, pausas = []) {
+  let bruto = Math.max(0, hastaTs - desdeTs);
+  for (const p of pausas) {
+    const ini = Math.max(desdeTs, p.inicio);
+    const fin = Math.min(hastaTs, p.fin ?? hastaTs);
+    if (fin > ini) bruto -= (fin - ini);
+  }
+  return Math.max(0, bruto) / 1000;
+}
+
+/**
+ * Desglose del tiempo de una sesión: total = efectivo + descansos +
+ * descanso extra (spec 012, corrección 2026-11-26). Cada serie deja una
+ * marca `{inicio, fin, descansoSeg}` — el instante en que se tocó
+ * "empezar" y el instante en que se tocó "terminar" (o el mismo para
+ * las dos si se marcó con el toque largo, sin cronometrar) — y el
+ * descanso programado justo después. El tramo `fin - inicio` de cada
+ * marca es tiempo efectivo real, siempre; el hueco entre el `fin` de una
+ * marca y el `inicio` de la siguiente se reparte entre "descanso
+ * respetado" (hasta lo programado) y "extra" (lo que pasa de ahí) si
+ * había descanso programado detrás de la marca anterior, o cuenta como
+ * efectivo si no lo había (p. ej. antes de la primera serie). `marcas`
+ * tiene que venir en orden cronológico. Las `pausas` (parar porque te
+ * llaman del trabajo) se descuentan de cada tramo antes de repartirlo,
+ * así que no cuentan en ningún concepto.
+ *
+ * Marcas de antes de este cambio solo traen `ts` (un único instante):
+ * se tratan como si `inicio` y `fin` fueran ese mismo instante — mismo
+ * criterio que el toque largo, efectivo 0 para esa marca en vez de
+ * inventar una duración que no se guardó.
+ */
+export function desgloseTiempo(iniciadaISO, marcas, finTs, pausas = []) {
   if (!iniciadaISO) return null;
   const inicio = new Date(iniciadaISO).getTime();
-  let descansos = 0, extra = 0, anterior = inicio, progAnterior = 0;
+  let descansos = 0, extra = 0, efectivo = 0, anterior = inicio, progAnterior = 0;
   for (const m of marcas) {
-    const hueco = Math.max(0, m.ts - anterior) / 1000;
+    const mInicio = m.inicio ?? m.ts, mFin = m.fin ?? m.ts;
+    const hueco = sinPausas(anterior, mInicio, pausas);
     if (progAnterior > 0) {
       descansos += Math.min(hueco, progAnterior);
       extra += Math.max(0, hueco - progAnterior);
+    } else {
+      efectivo += hueco;
     }
-    anterior = m.ts;
+    efectivo += sinPausas(mInicio, mFin, pausas);
+    anterior = mFin;
     progAnterior = m.descansoSeg || 0;
   }
-  const huecoFinal = Math.max(0, finTs - anterior) / 1000;
+  const huecoFinal = sinPausas(anterior, finTs, pausas);
   if (progAnterior > 0) {
     descansos += Math.min(huecoFinal, progAnterior);
     extra += Math.max(0, huecoFinal - progAnterior);
+  } else {
+    efectivo += huecoFinal;
   }
-  const total = Math.max(0, (finTs - inicio) / 1000);
+  const total = sinPausas(inicio, finTs, pausas);
   return {
     totalSeg: Math.round(total),
-    efectivoSeg: Math.round(Math.max(0, total - descansos - extra)),
+    efectivoSeg: Math.round(Math.min(total, efectivo)),
     descansosSeg: Math.round(descansos),
     extraSeg: Math.round(extra)
   };
